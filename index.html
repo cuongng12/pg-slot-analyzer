@@ -1,1 +1,236 @@
 
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>PG SLOT ANALYZER AI</title>
+<link rel="manifest" href="./manifest.json">
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;padding:20px 16px 40px;
+ background:#101827;color:white;
+ font-family:-apple-system,BlinkMacSystemFont,sans-serif
+}
+header{display:flex;gap:12px;align-items:center;margin:12px 0 24px}
+h1{color:#fbbf24;font-size:21px;margin:0}
+.sub{font-size:12px;color:#94a3b8;margin-top:5px}
+.card{
+ background:#1e293b;padding:17px;
+ border:1px solid #334155;border-radius:16px;
+ margin-bottom:15px
+}
+label{display:block;color:#cbd5e1;margin:12px 0 8px}
+select,input,button{
+ width:100%;padding:14px;border-radius:10px;
+ border:1px solid #475569;background:#273449;
+ color:white;font-size:15px
+}
+button{
+ background:#fbbf24;color:#111827;
+ font-weight:bold;border:0;margin-top:12px
+}
+.secondary{background:#334155;color:white}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.metric{background:#273449;padding:13px;border-radius:12px}
+.metric small{color:#94a3b8;display:block}
+.metric strong{font-size:22px;color:#fbbf24;display:block;margin-top:8px}
+.note{font-size:12px;color:#94a3b8;line-height:1.6}
+#message{font-size:13px;color:#86efac;white-space:pre-wrap}
+</style>
+</head>
+<body>
+
+<header>
+ <div style="font-size:36px">🎰</div>
+ <div>
+  <h1>PG SLOT ANALYZER AI</h1>
+  <div class="sub">PERSONAL ANALYTICS V2.0</div>
+ </div>
+</header>
+
+<section class="card">
+ <h3>🎮 Chọn trò chơi</h3>
+ <select id="game">
+  <option>Fortune Tiger</option>
+  <option>Fortune Ox</option>
+  <option>Fortune Rabbit</option>
+  <option>Fortune Dragon</option>
+  <option>Treasures of Aztec</option>
+  <option>Wild Bounty Showdown</option>
+ </select>
+</section>
+
+<section class="card">
+ <h3>📂 Nhập lịch sử CSV / Excel</h3>
+ <input id="file" type="file" accept=".csv,.xlsx,.xls">
+ <button onclick="importData()">Đọc và phân tích dữ liệu</button>
+ <p id="message"></p>
+ <p class="note">File cần có các cột bet và payout. Có thể thêm bonus và timestamp.</p>
+</section>
+
+<section class="card">
+ <h3>📊 Báo cáo thống kê</h3>
+ <div class="grid">
+  <div class="metric"><small>Tổng lượt quay</small><strong id="spins">0</strong></div>
+  <div class="metric"><small>Hit Frequency</small><strong id="hit">--</strong></div>
+  <div class="metric"><small>RTP thực nghiệm</small><strong id="rtp">--</strong></div>
+  <div class="metric"><small>Bonus Frequency</small><strong id="bonus">--</strong></div>
+  <div class="metric"><small>Tổng cược</small><strong id="bet">0</strong></div>
+  <div class="metric"><small>Tổng nhận</small><strong id="payout">0</strong></div>
+ </div>
+ <p id="net" class="note"></p>
+</section>
+
+<section class="card">
+ <h3>🗂️ Quản lý dữ liệu</h3>
+ <button class="secondary" onclick="exportData()">Xuất báo cáo CSV</button>
+ <button class="secondary" onclick="clearData()">Xóa dữ liệu game này</button>
+</section>
+
+<section class="card">
+ <h3>🔐 Quyền riêng tư</h3>
+ <p class="note">Dữ liệu được xử lý và lưu trên trình duyệt iPhone. Không gửi lịch sử quay đến máy chủ bên ngoài.</p>
+ <p class="note">RTP và tần suất chỉ mô tả lịch sử, không dự đoán kết quả quay tiếp theo.</p>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+let records=[];
+
+function storageKey(){
+ return "pgslot_v2_"+$("game").value;
+}
+
+function load(){
+ try{
+  records=JSON.parse(localStorage.getItem(storageKey())||"[]");
+ }catch(e){records=[]}
+ render();
+}
+
+function normalize(s){
+ return String(s).trim().toLowerCase()
+ .normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+ .replace(/đ/g,"d").replace(/[\s-]+/g,"_");
+}
+
+function render(){
+ const n=records.length;
+ const wins=records.filter(x=>x.payout>0).length;
+ const bonuses=records.filter(x=>x.bonus).length;
+ const bet=records.reduce((s,x)=>s+x.bet,0);
+ const payout=records.reduce((s,x)=>s+x.payout,0);
+ $("spins").textContent=n;
+ $("hit").textContent=n?(wins/n*100).toFixed(2)+"%":"--";
+ $("bonus").textContent=n?(bonuses/n*100).toFixed(2)+"%":"--";
+ $("rtp").textContent=bet?(payout/bet*100).toFixed(2)+"%":"--";
+ $("bet").textContent=bet.toFixed(2);
+ $("payout").textContent=payout.toFixed(2);
+ $("net").textContent="Lãi / lỗ: "+(payout-bet).toFixed(2);
+}
+
+async function importData(){
+ const file=$("file").files[0];
+ if(!file){$("message").textContent="Hãy chọn file.";return}
+ if(file.size>20*1024*1024){
+  $("message").textContent="File vượt quá 20 MB.";return
+ }
+ try{
+  let rows=[];
+  const name=file.name.toLowerCase();
+
+  if(name.endsWith(".csv")){
+   const content=await file.text();
+   const lines=content.replace(/^\uFEFF/,"").trim().split(/\r?\n/);
+   const parseLine=line=>{
+    const out=[];let value="",quoted=false;
+    for(let i=0;i<line.length;i++){
+     const c=line[i];
+     if(c==='"'&&line[i+1]==='"'&&quoted){value+='"';i++}
+     else if(c==='"'){quoted=!quoted}
+     else if(c===","&&!quoted){out.push(value);value=""}
+     else value+=c;
+    }
+    out.push(value);return out;
+   };
+   const headers=parseLine(lines.shift()).map(normalize);
+   rows=lines.map(line=>{
+    const vals=parseLine(line),obj={};
+    headers.forEach((h,i)=>obj[h]=vals[i]??"");
+    return obj;
+   });
+  }else{
+   if(!window.XLSX)throw Error("Đang tải thư viện Excel. Hãy kết nối Internet và tải lại trang.");
+   const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});
+   rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
+   rows=rows.map(r=>{
+    const o={};Object.keys(r).forEach(k=>o[normalize(k)]=r[k]);return o;
+   });
+  }
+
+  if(!rows.length)throw Error("File không có dữ liệu.");
+
+  const first=rows[0];
+  const find=names=>names.find(k=>Object.hasOwn(first,k));
+  const bc=find(["bet","wager","stake","tien_cuoc"]);
+  const pc=find(["payout","win","reward","tien_thuong"]);
+  const xc=find(["bonus","free_spin","free_spins"]);
+
+  if(!bc||!pc)throw Error("Không tìm thấy cột bet và payout.");
+
+  const clean=rows.map(r=>({
+   bet:Number(r[bc]),
+   payout:Number(r[pc]),
+   bonus:xc?["true","1","yes","co","có","bonus"].includes(String(r[xc]).toLowerCase()):false
+  })).filter(r=>Number.isFinite(r.bet)&&Number.isFinite(r.payout)&&r.bet>=0&&r.payout>=0);
+
+  if(!clean.length)throw Error("Không có dòng dữ liệu hợp lệ.");
+
+  records.push(...clean);
+  localStorage.setItem(storageKey(),JSON.stringify(records));
+  $("message").textContent="Đã nhập "+clean.length+" dòng thành công.";
+  $("file").value="";
+  render();
+ }catch(e){
+  $("message").textContent="Lỗi: "+e.message;
+ }
+}
+
+function exportData(){
+ if(!records.length){alert("Chưa có dữ liệu.");return}
+ const rows=[["bet","payout","bonus"],...records.map(r=>[r.bet,r.payout,r.bonus])];
+ const csv="\uFEFF"+rows.map(r=>r.join(",")).join("\r\n");
+ const a=document.createElement("a");
+ const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+ a.href=url;a.download="pgslot-report.csv";a.click();
+ URL.revokeObjectURL(url);
+}
+
+function clearData(){
+ if(!confirm("Xóa dữ liệu game đang chọn?"))return;
+ localStorage.removeItem(storageKey());
+ records=[];render();
+ $("message").textContent="Đã xóa dữ liệu.";
+}
+
+$("game").addEventListener("change",()=>{
+ $("message").textContent="";load();
+});
+
+load();
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+if("serviceWorker" in navigator){
+ window.addEventListener("load",()=>{
+  navigator.serviceWorker.register("./sw.js").catch(console.error);
+ });
+}
+</script>
+</body>
+</html>
+
